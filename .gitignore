@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# analysis products -- keep them out of the package source
+output/
+*.hdf5
+*_particles.h5
+*_surfaces.csv
+*_viewer.html

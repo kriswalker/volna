@@ -1,0 +1,763 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Shock surfaces: __TITLE__</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; color:#ddd; font:13px/1.35 system-ui, sans-serif; overflow:hidden; }
+  #c { position:absolute; inset:0; display:block; width:100%; height:100%; }
+  #panel { position:absolute; top:0; left:0; bottom:0; width:300px; overflow-y:auto; background:rgba(12,12,16,.88);
+           border-right:1px solid #333; padding:10px 12px; box-sizing:border-box; }
+  #panel h1 { font-size:14px; margin:0 0 6px; color:#fff; }
+  #panel h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:#9aa; margin:14px 0 6px; border-bottom:1px solid #333; padding-bottom:3px; }
+  .row { display:flex; align-items:center; gap:6px; margin:3px 0; }
+  .row label { flex:0 0 70px; color:#bbb; }
+  .row input[type=range] { flex:1; min-width:0; }
+  .row .val { flex:0 0 52px; text-align:right; font-variant-numeric:tabular-nums; color:#eee; }
+  .btn { background:#223; color:#dde; border:1px solid #445; border-radius:4px; padding:2px 8px; cursor:pointer; font-size:12px; }
+  .btn.on { background:#3a6; color:#fff; border-color:#5c8; }
+  .btn:disabled { opacity:.4; cursor:default; }
+  .note { color:#889; font-size:11px; margin:2px 0 4px; }
+  table { border-collapse:collapse; width:100%; font-size:11.5px; }
+  th, td { padding:2px 3px; text-align:right; white-space:nowrap; }
+  th { color:#9aa; font-weight:normal; }
+  td:first-child, th:first-child { text-align:left; }
+  tr.s { cursor:pointer; }
+  tr.s:hover { background:#223; }
+  tr.off td { color:#666; }
+  .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  canvas.cb { width:100%; height:12px; display:block; border-radius:2px; }
+  .cbl { display:flex; justify-content:space-between; color:#aaa; font-size:11px; }
+  #info { position:absolute; right:12px; top:10px; background:rgba(12,12,16,.85); border:1px solid #333; padding:8px 10px; border-radius:4px; max-width:320px; display:none; }
+  #hud { position:absolute; right:12px; bottom:10px; color:#889; font-size:11px; text-align:right; }
+  #tlabel { position:absolute; left:320px; top:12px; color:#fff; font-size:15px; text-shadow:0 0 6px #000; }
+  #loading { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9aa; font-size:14px; background:#000; z-index:5; }
+  kbd { background:#223; border:1px solid #445; border-radius:3px; padding:0 4px; font-size:11px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="loading">decoding data …</div>
+<div id="panel">
+  <h1>__TITLE__</h1>
+  <div style="color:#9aa">R200c = __R200__ ckpc/h &middot; __REGION__ &middot; __NFRAMES__ snapshot(s)</div>
+
+  <div id="timeCtl">
+    <h2>Time</h2>
+    <div class="row"><button class="btn" id="play">&#9654; play</button><button class="btn" id="stepB">&#9664;</button><button class="btn" id="stepF">&#9654;</button><span id="tval" style="flex:1;text-align:right;color:#eee"></span></div>
+    <div class="row"><label>snapshot</label><input type="range" id="tsl" min="0" max="1" step="0.01" value="0"></div>
+    <div class="row"><label>speed</label><input type="range" id="tspd" min="0.1" max="4" step="0.1" value="0.4"><span class="val" id="vtspd"></span></div>
+    <div class="row"><label>smooth</label><input type="checkbox" id="tsm" checked><span class="note" style="margin:0">crossfade gas and sheets between snapshots</span></div>
+    <div class="note">Sheets and the gas volume blend between consecutive snapshots; discs, arrows and points switch at the nearest snapshot. <kbd>space</kbd> play/pause, <kbd>,</kbd> <kbd>.</kbd> step.</div>
+  </div>
+
+  <h2>Gas temperature</h2>
+  <div class="row"><label>render</label><button class="btn on" id="tVol">volume</button><button class="btn" id="tSl">slices</button><button class="btn" id="tBoth">both</button><button class="btn" id="tOff">off</button></div>
+  <div id="volCtl">
+    <div class="row"><label>density</label><input type="range" id="vden" min="0.05" max="4" step="0.05" value="1.5"><span class="val" id="vvden"></span></div>
+    <div class="row"><label>glow from</label><input type="range" id="vthr" min="0" max="1" step="0.01" value="0.25"><span class="val" id="vvthr"></span></div>
+    <div class="row"><label>contours</label><input type="range" id="vcon" min="0" max="1" step="0.05" value="0.8"><span class="val" id="vvcon"></span></div>
+    <div class="row"><label>bands</label><input type="range" id="vnb" min="3" max="20" step="1" value="6"><span class="val" id="vvnb"></span></div>
+    <div class="row"><label>edges</label><input type="range" id="vedg" min="0" max="1" step="0.05" value="0.3"><span class="val" id="vvedg"></span></div>
+    <div class="row"><label>shading</label><input type="range" id="vsha" min="0" max="1" step="0.05" value="1"><span class="val" id="vvsha"></span></div>
+    <div class="row"><label>quality</label><input type="range" id="vstp" min="64" max="768" step="32" value="256"><span class="val" id="vvstp"></span></div>
+    <div class="note">Gas colder than "glow from" is transparent. "contours" renders the temperature as nested iso-temperature shells ("bands" sets how many across the colour bar) so a jump shows up as shells bunching together; "edges" adds opacity where the gradient is steep; "shading" lights the shells by their gradient. Lower the density to see deeper.</div>
+  </div>
+  <div id="slCtl">
+    <div class="row"><label>x slice</label><input type="checkbox" id="on0"><input type="range" id="p0" min="-1" max="1" step="0.005" value="0"><span class="val" id="v0"></span></div>
+    <div class="row"><label>y slice</label><input type="checkbox" id="on1"><input type="range" id="p1" min="-1" max="1" step="0.005" value="0"><span class="val" id="v1"></span></div>
+    <div class="row"><label>z slice</label><input type="checkbox" id="on2" checked><input type="range" id="p2" min="-1" max="1" step="0.005" value="0"><span class="val" id="v2"></span></div>
+    <div class="row"><label>opacity</label><input type="range" id="sop" min="0.2" max="1" step="0.05" value="1"><span class="val" id="vsop"></span></div>
+  </div>
+  <canvas class="cb" id="cbT"></canvas>
+  <div class="cbl"><span>log10 T = __TMIN__</span><span>__TMAX__</span></div>
+
+  <h2>Shock surfaces</h2>
+  <div class="row"><label>draw as</label><button class="btn" id="mSheet">sheets</button><button class="btn on" id="mDisc">discs</button><button class="btn" id="mArrow">arrows</button><button class="btn" id="mPts">points</button><button class="btn" id="mOff">hide</button></div>
+  <div class="note" id="arrowNote">Arrows point along the shock normal, i.e. the direction the front is moving (towards the pre-shock gas); length grows with Mach number.</div>
+  <div class="row"><label>colour by</label><button class="btn on" id="cMach">Mach</button><button class="btn" id="cId">surface id</button></div>
+  <div class="row" id="sheetCtl"><label>sheet alpha</label><input type="range" id="ssa" min="0.1" max="1" step="0.05" value="0.85"><span class="val" id="vssa"></span></div>
+  <div class="note" id="sheetNote">Sheets: the surface particles are splatted onto a 3D grid (thin along the shock normal, wide in-plane) and its isosurface is ray-marched together with the gas, giving continuous lit shock fronts. Lower the alpha to see nested fronts.</div>
+  <div class="row" id="sizeCtl"><label>size</label><input type="range" id="ssz" min="0.3" max="4" step="0.1" value="1.2"><span class="val" id="vssz"></span></div>
+  <div class="row"><label>min Mach</label><input type="range" id="smm" min="1" max="10" step="0.1" value="1"><span class="val" id="vsmm"></span></div>
+  <div class="row"><label>largest N</label><input type="range" id="stn" min="1" max="__NSURF__" step="1" value="__NSHOW__"><span class="val" id="vstn"></span></div>
+  <div class="row"><label>near slice</label><input type="checkbox" id="slab"><input type="range" id="sth" min="0.02" max="1" step="0.02" value="0.15"><span class="val" id="vsth"></span></div>
+  <div class="note">"near slice" keeps only shocks within &plusmn; this many R200 of the last-moved slice plane (the slice itself need not be visible).</div>
+  <canvas class="cb" id="cbM"></canvas>
+  <div class="cbl" id="cbMl"><span>M = 1</span><span>3</span><span>10</span><span>30+</span></div>
+
+  <h2>Surfaces <span style="color:#667;font-weight:normal">(click row to fly to it, box to toggle)</span></h2>
+  <div class="row"><button class="btn" id="allOn">all on</button><button class="btn" id="allOff">all off</button><button class="btn" id="showR200">R200 sphere</button></div>
+  <table id="tbl"><thead><tr><th>id</th><th>N</th><th>M<sub>med</sub></th><th>M<sub>max</sub></th><th>r/R200</th><th>out</th><th>E<sub>diss</sub></th></tr></thead><tbody></tbody></table>
+
+  <h2>Controls</h2>
+  <div style="color:#aab;font-size:11.5px">
+    drag: rotate &middot; wheel: zoom &middot; right-drag / shift-drag: pan<br>
+    click a disc: details &middot; <kbd>r</kbd> reset view &middot; <kbd>v</kbd> cycle gas rendering &middot; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> toggle slices &middot; <kbd>s</kbd> cycle surface mode<br>
+    <kbd>x</kbd><kbd>y</kbd><kbd>z</kbd> look down that axis
+  </div>
+</div>
+<div id="tlabel"></div>
+<div id="info"></div>
+<div id="hud"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const D = __DATA__;
+const $ = id => document.getElementById(id);
+const n = D.n, half = D.half, RADIUS = D.radius;       // R200 units of the reference snapshot; RADIUS = 0 means no spherical cut
+const NF = D.frames.length;
+const lutT = D.lutT, lutM = D.lutM, lutID = D.lutID;
+
+async function decode(b64s, T){
+  const bin = atob(b64s); const u8 = new Uint8Array(bin.length);
+  for (let i=0;i<bin.length;i++) u8[i] = bin.charCodeAt(i);
+  let buf = u8.buffer;
+  if (D.gz){
+    if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip; regenerate with --no-gzip');
+    buf = await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  return new T(buf);
+}
+
+// ------------------------------------------------------------- renderer / scene
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const WEBGL2 = renderer.capabilities.isWebGL2;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 60);
+camera.up.set(0,0,1);
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); scene.add(sun);
+
+const cam = {theta: -0.9, phi: 1.15, dist: half*3.2, target: new THREE.Vector3()};
+const cam0 = {theta:cam.theta, phi:cam.phi, dist:cam.dist};
+function updateCamera(){
+  const s = Math.sin(cam.phi);
+  camera.position.set(cam.target.x + cam.dist*s*Math.cos(cam.theta), cam.target.y + cam.dist*s*Math.sin(cam.theta), cam.target.z + cam.dist*Math.cos(cam.phi));
+  camera.lookAt(cam.target);
+  sun.position.copy(camera.position);
+}
+let drag = null;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousedown', e => { drag = {x:e.clientX, y:e.clientY, b:e.button, shift:e.shiftKey, moved:false}; });
+window.addEventListener('mouseup', e => { if (drag && !drag.moved && drag.b===0) pick(e); drag = null; });
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.abs(dx)+Math.abs(dy) > 0) drag.moved = true;
+  if (drag.b===2 || drag.shift) {
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+    const k = cam.dist * 0.0018;
+    cam.target.addScaledVector(right, -dx*k).addScaledVector(up, dy*k);
+  } else {
+    cam.theta -= dx*0.006; cam.phi = Math.min(Math.PI-0.02, Math.max(0.02, cam.phi - dy*0.006));
+  }
+  updateCamera();
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist *= Math.exp(e.deltaY*0.0012); cam.dist = Math.min(half*12, Math.max(0.05, cam.dist)); updateCamera(); }, {passive:false});
+
+if (RADIUS > 0) {
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 36, 24), new THREE.MeshBasicMaterial({color:0x333344, wireframe:true, transparent:true, opacity:0.12, depthWrite:false})));
+} else {
+  scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2*half,2*half,2*half)), new THREE.LineBasicMaterial({color:0x333344, depthWrite:false})));
+}
+scene.add(new THREE.AxesHelper(half*0.5));
+const r200 = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), new THREE.MeshBasicMaterial({color:0x88aaff, wireframe:true, transparent:true, opacity:0.18, depthWrite:false}));
+r200.visible = false; scene.add(r200);
+
+// ------------------------------------------------------------- colour tables
+function lut1d(lut, filter){
+  const d = new Uint8Array(256*4);
+  for (let i=0;i<256;i++){ const c = lut[Math.round(i/255*(lut.length-1))]; d[4*i]=c[0]; d[4*i+1]=c[1]; d[4*i+2]=c[2]; d[4*i+3]=255; }
+  const t = new THREE.DataTexture(d, 256, 1, THREE.RGBAFormat); t.magFilter = t.minFilter = filter; t.needsUpdate = true; return t;
+}
+const lutTex = lut1d(lutT, THREE.LinearFilter), lutMTex = lut1d(lutM, THREE.LinearFilter);
+const idData = new Uint8Array(256*4);
+const idTex = new THREE.DataTexture(idData, 256, 1, THREE.RGBAFormat);
+idTex.magFilter = idTex.minFilter = THREE.NearestFilter;
+
+// ------------------------------------------------------------- frames
+const F = [];                     // decoded frames: {grid, shk, pos, nrm, mach, sid, rad, np, nsurf, surfaces, label, volTex, shkTex}
+let cur = 0;                      // integer frame used for particles, slices, table
+const anim = {t: 0, playing: false, speed: 0.4, smooth: true};
+function tex3(data, fmt){
+  const t = new THREE.DataTexture3D(data, n, n, n);
+  t.format = fmt; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
+async function loadFrames(){
+  for (let f=0; f<NF; f++){
+    const src = D.frames[f];
+    $('loading').textContent = `decoding snapshot ${f+1} / ${NF} …`;
+    const fr = {
+      label: src.label, r200: src.r200, nsurf: src.nsurf, surfaces: src.surfaces,
+      grid: await decode(src.grid, Uint8Array), shk: await decode(src.shk, Uint8Array),
+      pos: await decode(src.pos, Float32Array), nrm: await decode(src.nrm, Float32Array),
+      mach: await decode(src.mach, Float32Array), sid: await decode(src.sid, Int32Array), rad: await decode(src.rad, Float32Array),
+      tgtF: await decode(src.tgtF, Float32Array), tgtB: await decode(src.tgtB, Float32Array),
+      m0F: await decode(src.m0F, Float32Array), m1F: await decode(src.m1F, Float32Array), nrmF: await decode(src.nrmF, Float32Array),
+      m0B: await decode(src.m0B, Float32Array), m1B: await decode(src.m1B, Float32Array), nrmB: await decode(src.nrmB, Float32Array),
+      mF: await decode(src.mF, Uint8Array), mB: await decode(src.mB, Uint8Array),
+    };
+    fr.np = fr.mach.length;
+    if (WEBGL2){ fr.volTex = tex3(fr.grid, THREE.RedFormat); fr.shkTex = tex3(fr.shk, THREE.RGBAFormat); }
+    F.push(fr);
+  }
+}
+// particle positions of a frame at path parameter s in [0,1] along a cubic Hermite curve from
+// its own positions (s=0, tangent m0) to the matched targets (s=1, tangent m1)
+function hermitePos(fr, tgt, m0, m1, s){
+  const n = fr.np, out = new Float32Array(3*n), p = fr.pos;
+  const s2 = s*s, s3 = s2*s;
+  const h00 = 2*s3 - 3*s2 + 1, h10 = s3 - 2*s2 + s, h01 = -2*s3 + 3*s2, h11 = s3 - s2;
+  for (let i=0;i<3*n;i++) out[i] = h00*p[i] + h10*m0[i] + h01*tgt[i] + h11*m1[i];
+  return out;
+}
+// normals rotated towards the partner's normal
+function lerpNrm(fr, nrmT, s){
+  const n = fr.np, out = new Float32Array(3*n), a = fr.nrm;
+  for (let i=0;i<n;i++){
+    const x = (1-s)*a[3*i] + s*nrmT[3*i], y = (1-s)*a[3*i+1] + s*nrmT[3*i+1], z = (1-s)*a[3*i+2] + s*nrmT[3*i+2];
+    const l = Math.hypot(x, y, z) || 1;
+    out[3*i] = x/l; out[3*i+1] = y/l; out[3*i+2] = z/l;
+  }
+  return out;
+}
+// forward set (frame k moving towards k+1) and backward set (frame k+1 moving back towards k) at fraction f
+function pathA(A, f){ return {pos: hermitePos(A, A.tgtF, A.m0F, A.m1F, f), nrm: lerpNrm(A, A.nrmF, f)}; }
+function pathB(B, f){ return {pos: hermitePos(B, B.tgtB, B.m0B, B.m1B, 1-f), nrm: lerpNrm(B, B.nrmB, 1-f)}; }
+
+// ------------------------------------------------------------- in-page shock-grid deposition (smooth sheets)
+// A worker splats the interpolated surface particles onto a WN^3 grid whenever the time changes; the
+// shader crossfades between the last two grids so fronts move in steps smaller than their thickness.
+const WN = D.workerN || 96;
+const WORKER_SRC = `
+self.onmessage = e => {
+  const {n, half, pos, nrm, rad, mach, sid, fade, id} = e.data;
+  const N = mach.length, cell = 2*half/n, n3 = n*n*n;
+  const ind = new Float32Array(n3), mw = new Float32Array(n3), wmax = new Float32Array(n3), idg = new Uint8Array(n3), fg = new Float32Array(n3);
+  for (let i=0;i<N;i++){
+    const wt = fade[i]; if (wt <= 0) continue;
+    const px=pos[3*i], py=pos[3*i+1], pz=pos[3*i+2], nx=nrm[3*i], ny=nrm[3*i+1], nz=nrm[3*i+2], r=rad[i];
+    const sp = Math.max(0.4*r, 0.8*cell), sl = Math.max(1.2*r, 1.2*cell), R = 2.2*Math.max(sp, sl);
+    const isp = 1/(sp*sp), isl = 1/(sl*sl);
+    const x0 = Math.max(0, Math.floor((px-R+half)/cell)), x1 = Math.min(n-1, Math.ceil((px+R+half)/cell));
+    const y0 = Math.max(0, Math.floor((py-R+half)/cell)), y1 = Math.min(n-1, Math.ceil((py+R+half)/cell));
+    const z0 = Math.max(0, Math.floor((pz-R+half)/cell)), z1 = Math.min(n-1, Math.ceil((pz+R+half)/cell));
+    const M = mach[i], s1 = Math.min(255, sid[i]+1);
+    for (let iz=z0; iz<=z1; iz++){ const dz = -half+(iz+0.5)*cell - pz;
+      for (let iy=y0; iy<=y1; iy++){ const dy = -half+(iy+0.5)*cell - py;
+        for (let ix=x0; ix<=x1; ix++){ const dx = -half+(ix+0.5)*cell - px;
+          const dn = dx*nx+dy*ny+dz*nz, d2 = dx*dx+dy*dy+dz*dz;
+          const ex = dn*dn*isp + Math.max(d2-dn*dn, 0)*isl; if (ex > 5) continue;
+          const w = Math.exp(-ex), c = (iz*n+iy)*n+ix;
+          ind[c] += w; mw[c] += w*M; if (w > wmax[c]){ wmax[c] = w; idg[c] = s1; fg[c] = wt; }
+  }}}}
+  const out = new Uint8Array(n3*4);
+  for (let c=0;c<n3;c++){ const v = ind[c]; if (v <= 0) continue;
+    out[4*c] = Math.min(255, v*255); out[4*c+1] = Math.min(255, Math.max(0, Math.log10(Math.max(mw[c]/v, 1))/1.5*255));
+    out[4*c+2] = idg[c]; out[4*c+3] = Math.min(255, fg[c]*255); }
+  self.postMessage({id, out}, [out.buffer]);
+};`;
+let dyn = null;
+function initDynamic(){
+  if (!WEBGL2 || NF < 2) return;
+  const worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], {type:'text/javascript'})));
+  const mk = () => { const t = new THREE.DataTexture3D(new Uint8Array(WN*WN*WN*4), WN, WN, WN); t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
+  dyn = {worker, texA: mk(), texB: mk(), tA: -1, tB: -1, busy: false, pending: null, reqT: 0, ms: 0};
+  worker.onmessage = e => {
+    const tmp = dyn.texA; dyn.texA = dyn.texB; dyn.texB = tmp; dyn.tA = dyn.tB;
+    dyn.texB.image.data.set(e.data.out); dyn.texB.needsUpdate = true; dyn.tB = dyn.reqT;
+    dyn.ms = performance.now() - dyn.t0; dyn.busy = false;
+    if (dyn.pending !== null){ const t = dyn.pending; dyn.pending = null; requestDeposit(t); }
+  };
+}
+function requestDeposit(t){
+  if (!dyn) return;
+  if (dyn.busy){ dyn.pending = t; return; }
+  const f0 = Math.min(NF-2, Math.floor(t)), f = t - f0, A = F[f0], B = F[f0+1];
+  const nA = A.np, nB = f > 0 ? B.np : 0, N = nA + nB;
+  const pos = new Float32Array(3*N), nrm = new Float32Array(3*N), rad = new Float32Array(N), mach = new Float32Array(N), sid = new Int32Array(N), fade = new Float32Array(N);
+  const pa = pathA(A, f);
+  pos.set(pa.pos, 0); nrm.set(pa.nrm, 0); rad.set(A.rad, 0); mach.set(A.mach, 0); sid.set(A.sid, 0);
+  for (let i=0;i<nA;i++) fade[i] = A.mF[i] > 0 ? 1 : 1 - f;            // paired or inherited fronts persist, lone ones fade
+  if (nB){
+    const pb = pathB(B, f);
+    pos.set(pb.pos, 3*nA); nrm.set(pb.nrm, 3*nA); rad.set(B.rad, nA); mach.set(B.mach, nA); sid.set(B.sid, nA);
+    for (let i=0;i<nB;i++) fade[nA+i] = B.mB[i] > 0 ? 1 : f;
+  }
+  dyn.busy = true; dyn.reqT = t; dyn.t0 = performance.now();
+  dyn.worker.postMessage({n: WN, half, pos, nrm, rad, mach, sid, fade, id: 0}, [pos.buffer, nrm.buffer, rad.buffer, mach.buffer, sid.buffer, fade.buffer]);
+}
+
+// ------------------------------------------------------------- slices
+const gas = {mode: WEBGL2 ? 'volume' : 'slices', density: 1.5, thr: 0.25, edge: 0.3, bands: 0.8, nbands: 6, shade: 1.0, steps: 256};
+const sliceIdx = [n>>1, n>>1, n>>1], sliceOn = [false, false, true];
+const sliceTex = [], sliceMesh = [];
+let lastAxis = 2;
+function makeSlice(a){
+  const data = new Uint8Array(n*n*4);
+  const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0,0, 1,0, 1,1, 0,1], 2));
+  g.setIndex([0,1,2, 0,2,3]);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({map:tex, side:THREE.DoubleSide, transparent:true, opacity:1, depthWrite:true, alphaTest:0.01}));
+  scene.add(m); sliceTex[a] = tex; sliceMesh[a] = m;
+}
+function updateSlice(a){
+  const grid = F[cur].grid;
+  const i = sliceIdx[a], data = sliceTex[a].image.data;
+  const b = (a+1)%3, c = (a+2)%3;         // plane spanned by axes b (u) and c (v)
+  const idx = [0,0,0]; const cell = 2*half/n;
+  const xa = -half + (i+0.5)*cell;
+  let p = 0;
+  for (let ic=0; ic<n; ic++) for (let ib=0; ib<n; ib++){
+    idx[a]=i; idx[b]=ib; idx[c]=ic;
+    const v = grid[(idx[2]*n+idx[1])*n+idx[0]];                 // x fastest
+    const yb = -half + (ib+0.5)*cell, zc = -half + (ic+0.5)*cell;
+    const inside = RADIUS <= 0 || (xa*xa + yb*yb + zc*zc) < RADIUS*RADIUS;
+    data[p++]=lutT[v][0]; data[p++]=lutT[v][1]; data[p++]=lutT[v][2]; data[p++]= inside ? 255 : 0;
+  }
+  sliceTex[a].needsUpdate = true;
+  const P = sliceMesh[a].geometry.attributes.position.array;
+  const corners = [[-half,-half],[half,-half],[half,half],[-half,half]];
+  for (let k=0;k<4;k++){ const v=[0,0,0]; v[a]=xa; v[b]=corners[k][0]; v[c]=corners[k][1]; P[3*k]=v[0]; P[3*k+1]=v[1]; P[3*k+2]=v[2]; }
+  sliceMesh[a].geometry.attributes.position.needsUpdate = true;
+  sliceMesh[a].geometry.computeBoundingSphere();
+  $('v'+a).textContent = xa.toFixed(2)+' R200';
+  applySliceVisibility();
+}
+for (let a=0;a<3;a++) makeSlice(a);
+function applySliceVisibility(){
+  const show = gas.mode === 'slices' || gas.mode === 'both';
+  for (let a=0;a<3;a++) if (sliceMesh[a]) sliceMesh[a].visible = show && sliceOn[a];
+}
+function setGasMode(m){
+  gas.mode = m;
+  ['tVol','tSl','tBoth','tOff'].forEach(id => $(id).classList.remove('on'));
+  $({volume:'tVol', slices:'tSl', both:'tBoth', off:'tOff'}[m]).classList.add('on');
+  $('volCtl').style.display = (m === 'volume' || m === 'both') && vol ? '' : 'none';
+  $('slCtl').style.display = (m === 'slices' || m === 'both') ? '' : 'none';
+  applySliceVisibility();
+}
+
+// ------------------------------------------------------------- volume + sheets (ray marching, WebGL2)
+let vol = null;
+if (WEBGL2) {
+  const depthTex = new THREE.DepthTexture(2, 2, THREE.UnsignedIntType);
+  const rt = new THREE.WebGLRenderTarget(2, 2, {depthTexture: depthTex, depthBuffer: true});
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uVol0: {value: null}, uVol1: {value: null}, uShk0: {value: null}, uShk1: {value: null}, uMix: {value: 0.0}, uMixS: {value: 0.0},
+      uLut: {value: lutTex}, uDepth: {value: depthTex}, uRes: {value: new THREE.Vector2(1,1)},
+      uHalf: {value: half}, uRadius: {value: RADIUS}, uDensity: {value: gas.density}, uThr: {value: gas.thr},
+      uSteps: {value: gas.steps}, uNear: {value: camera.near}, uFar: {value: camera.far},
+      uEdge: {value: gas.edge}, uN: {value: n}, uNS: {value: n}, uGasOn: {value: 1},
+      uBands: {value: gas.bands}, uNBands: {value: gas.nbands}, uShade: {value: gas.shade},
+      uIdTex: {value: idTex}, uLutM: {value: lutMTex}, uShkOn: {value: 0}, uShkColor: {value: 0},
+      uIso: {value: 0.5}, uShkAlpha: {value: 0.85}, uMinM8: {value: 0.0}, uSlab: {value: new THREE.Vector4(2, 0, 0.15, 0)},
+    },
+    vertexShader: `
+      varying vec3 vW;
+      void main(){ vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      precision highp float; precision highp sampler3D;
+      #include <packing>
+      uniform sampler3D uVol0, uVol1, uShk0, uShk1; uniform float uMix, uMixS;
+      uniform sampler2D uLut; uniform sampler2D uDepth; uniform vec2 uRes;
+      uniform float uHalf, uRadius, uDensity, uThr, uNear, uFar, uEdge, uBands, uNBands, uShade; uniform int uSteps, uN, uNS, uGasOn;
+      uniform sampler2D uIdTex, uLutM; uniform int uShkOn, uShkColor;
+      uniform float uIso, uShkAlpha, uMinM8; uniform vec4 uSlab;
+      varying vec3 vW;
+      float sampV(vec3 tc){ return mix(texture(uVol0, tc).r, texture(uVol1, tc).r, uMix); }
+      vec4 sampS(vec3 tc){ vec4 a = texture(uShk0, tc), b = texture(uShk1, tc); return vec4(mix(a.r, b.r, uMixS), mix(a.g, b.g, uMixS), uMixS < 0.5 ? a.b : b.b, mix(a.a, b.a, uMixS)); }
+      bool shockOk(vec3 p, vec4 sh){
+        if (sh.g < uMinM8) return false;
+        if (texture2D(uIdTex, vec2(sh.b, 0.5)).a < 0.5) return false;
+        if (uSlab.w > 0.5){ float c = uSlab.x < 0.5 ? p.x : (uSlab.x < 1.5 ? p.y : p.z); if (abs(c - uSlab.y) > uSlab.z) return false; }
+        return true;
+      }
+      void main(){
+        vec3 ro = cameraPosition, rd = normalize(vW - ro);
+        vec3 inv = 1.0 / rd;
+        vec3 t0 = (vec3(-uHalf) - ro) * inv, t1 = (vec3(uHalf) - ro) * inv;
+        vec3 tmin = min(t0, t1), tmax = max(t0, t1);
+        float tn = max(max(tmin.x, tmin.y), max(tmin.z, 0.0));
+        float tf = min(min(tmax.x, tmax.y), tmax.z);
+        if (tf <= tn) discard;
+        float d = texture2D(uDepth, gl_FragCoord.xy / uRes).x;
+        float sceneZ = perspectiveDepthToViewZ(d, uNear, uFar);
+        float step = 2.0 * uHalf * 1.7321 / float(uSteps);
+        float e = 1.0 / float(uN);
+        vec4 acc = vec4(0.0);
+        float t = tn + step * 0.5;
+        float prevS = -1.0;
+        for (int i = 0; i < 1024; i++) {
+          if (t > tf || i >= uSteps * 2) break;
+          vec3 p = ro + rd * t;
+          float pz = (viewMatrix * vec4(p, 1.0)).z;
+          if (pz < sceneZ) break;
+          if (uRadius <= 0.0 || dot(p, p) < uRadius * uRadius) {
+            vec3 tc = (p / uHalf + 1.0) * 0.5;
+            if (uShkOn == 1) {
+              vec4 sh = sampS(tc);
+              bool ok = shockOk(p, sh);
+              float s = ok ? sh.r : 0.0;
+              if (ok && s >= uIso && prevS >= 0.0 && prevS < uIso) {
+                float ta = t - step, tb = t;
+                for (int k = 0; k < 4; k++) {
+                  float tm = 0.5 * (ta + tb);
+                  float sm = sampS(((ro + rd * tm) / uHalf + 1.0) * 0.5).r;
+                  if (sm >= uIso) tb = tm; else ta = tm;
+                }
+                vec3 ph = ro + rd * tb; vec3 th = (ph / uHalf + 1.0) * 0.5;
+                vec4 shh = sampS(th);
+                float es = 1.0 / float(uNS);
+                vec3 g = vec3(sampS(th + vec3(es,0,0)).r - sampS(th - vec3(es,0,0)).r,
+                              sampS(th + vec3(0,es,0)).r - sampS(th - vec3(0,es,0)).r,
+                              sampS(th + vec3(0,0,es)).r - sampS(th - vec3(0,0,es)).r);
+                float lam = length(g) > 0.0 ? abs(dot(normalize(g), rd)) : 1.0;
+                vec3 base = uShkColor == 0 ? texture2D(uLutM, vec2(shh.g, 0.5)).rgb : texture2D(uIdTex, vec2(shh.b, 0.5)).rgb;
+                vec3 colS = base * (0.3 + 0.7 * lam);
+                float aS = uShkAlpha * smoothstep(0.0, 1.0, shh.a);        // fade channel: fronts appear and vanish gradually
+                acc.rgb += (1.0 - acc.a) * aS * colS;
+                acc.a += (1.0 - acc.a) * aS;
+                if (acc.a > 0.985) break;
+              }
+              prevS = s;
+            }
+            if (uGasOn == 1) {
+              float v = sampV(tc);
+              float w = smoothstep(uThr, 1.0, v);
+              if (uBands > 0.0) {
+                float f = fract(v * uNBands) - 0.5;
+                float peak = exp(-f * f / 0.02);
+                w *= mix(1.0, peak, uBands);
+              }
+              vec3 g = vec3(sampV(tc + vec3(e,0,0)) - sampV(tc - vec3(e,0,0)),
+                            sampV(tc + vec3(0,e,0)) - sampV(tc - vec3(0,e,0)),
+                            sampV(tc + vec3(0,0,e)) - sampV(tc - vec3(0,0,e)));
+              float gl = length(g);
+              float gn = clamp(gl * 6.0, 0.0, 1.0);
+              if (uEdge > 0.0) w *= mix(1.0, gn, uEdge);
+              float a = uDensity * (step / (2.0 * uHalf)) * w * 4.0;
+              a = min(a, 1.0);
+              vec3 col = texture2D(uLut, vec2(v, 0.5)).rgb;
+              if (gl > 0.0) { float lam = abs(dot(g / gl, rd)); col *= mix(1.0, 0.45 + 0.75 * lam, gn * uShade); }
+              acc.rgb += (1.0 - acc.a) * a * col;
+              acc.a += (1.0 - acc.a) * a;
+              if (acc.a > 0.985) break;
+            }
+          } else prevS = -1.0;
+          t += step;
+        }
+        gl_FragColor = acc;
+      }`,
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2*half, 2*half, 2*half), mat);
+  const vscene = new THREE.Scene(); vscene.add(mesh);
+  const blitScene = new THREE.Scene();
+  blitScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({map: rt.texture, depthTest:false, depthWrite:false})));
+  const blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  vol = {scene: vscene, mesh, mat, rt, blitScene, blitCam};
+} else {
+  $('tVol').disabled = true; $('tBoth').disabled = true;
+  $('volCtl').innerHTML = '<div class="note">Volume rendering needs WebGL2, which this browser does not provide. Showing slices.</div>';
+}
+
+// ------------------------------------------------------------- surfaces (particle based modes)
+const state = {mode: WEBGL2 ? 'sheet' : 'disc', color:'mach', size:1.2, minMach:1, topN: __NSHOW__, slab:false, slabT:0.15, sheetAlpha:0.85};
+const surfOn = new Array(256).fill(true);
+const surfColor = s => lutID[s % lutID.length];
+function machColor(m){ const t = Math.min(1, Math.max(0, Math.log10(m)/1.5)); return lutM[Math.round(t*(lutM.length-1))]; }
+function updateIdTex(){
+  for (let k=0;k<256;k++){
+    const s = k-1; const c = s >= 0 ? surfColor(s) : [0,0,0];
+    idData[4*k]=c[0]; idData[4*k+1]=c[1]; idData[4*k+2]=c[2];
+    idData[4*k+3] = (s >= 0 && s < state.topN && surfOn[s]) ? 255 : 0;
+  }
+  idTex.needsUpdate = true;
+}
+function visible(fr, i){
+  const s = fr.sid[i];
+  if (s >= state.topN || !surfOn[Math.min(s, 255)] || fr.mach[i] < state.minMach) return false;
+  if (state.slab){ const x = -half + (sliceIdx[lastAxis]+0.5)*(2*half/n); if (Math.abs(fr.pos[3*i+lastAxis]-x) > state.slabT) return false; }
+  return true;
+}
+let NPMAX = 1;
+const discGeo = new THREE.CircleGeometry(1, 10);
+const shaftGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.65, 6); shaftGeo.rotateX(Math.PI/2); shaftGeo.translate(0, 0, 0.325);
+const headGeo = new THREE.ConeGeometry(0.26, 0.35, 8); headGeo.rotateX(Math.PI/2); headGeo.translate(0, 0, 0.825);
+// two sets of meshes: A = the snapshot before the current time, B = the one after (crossfaded)
+const SETS = [null, null];
+let discs;                                  // alias of SETS[0].discs, used for picking
+function allocInstances(){
+  for (let s=0; s<2; s++){
+    const discMat = new THREE.MeshLambertMaterial({side:THREE.DoubleSide, transparent:true, opacity:1});
+    const arrowMat = new THREE.MeshLambertMaterial({transparent:true, opacity:1});
+    const set = {
+      discs: new THREE.InstancedMesh(discGeo, discMat, NPMAX),
+      shafts: new THREE.InstancedMesh(shaftGeo, arrowMat, NPMAX), heads: new THREE.InstancedMesh(headGeo, arrowMat, NPMAX),
+      pts: null, discMat, arrowMat,
+    };
+    [set.discs, set.shafts, set.heads].forEach(m => { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.visible = false; scene.add(m); });
+    SETS[s] = set;
+  }
+  discs = SETS[0].discs;
+}
+const dummy = new THREE.Object3D(), q = new THREE.Quaternion(), zax = new THREE.Vector3(0,0,1), nv = new THREE.Vector3(), col = new THREE.Color();
+function visibleAt(fr, pos, i){
+  const s = fr.sid[i];
+  if (s >= state.topN || !surfOn[Math.min(s, 255)] || fr.mach[i] < state.minMach) return false;
+  if (state.slab){ const x = -half + (sliceIdx[lastAxis]+0.5)*(2*half/n); if (Math.abs(pos[3*i+lastAxis]-x) > state.slabT) return false; }
+  return true;
+}
+function buildSet(set, fr, pos, opacity, nrm){
+  // fills one set of meshes from frame fr at positions pos and normals nrm (interpolated); returns number shown
+  let nvis = 0;
+  const {mach, sid, rad, np} = fr;
+  nrm = nrm || fr.nrm;
+  const arrows = state.mode === 'arrow', discsOn = state.mode === 'disc', ptsOn = state.mode === 'pts';
+  set.discMat.opacity = opacity; set.arrowMat.opacity = opacity;
+  if (set.pts){ scene.remove(set.pts); set.pts.geometry.dispose(); set.pts = null; }
+  if (discsOn || arrows || state.mode === 'sheet'){
+    set.discs.count = np; set.shafts.count = np; set.heads.count = np;
+    for (let i=0;i<np;i++){
+      const vis = visibleAt(fr, pos, i);
+      if (vis){
+        nvis++;
+        dummy.position.set(pos[3*i], pos[3*i+1], pos[3*i+2]);
+        nv.set(nrm[3*i], nrm[3*i+1], nrm[3*i+2]); q.setFromUnitVectors(zax, nv); dummy.quaternion.copy(q);
+        dummy.scale.setScalar(rad[i]*state.size);
+      } else dummy.scale.setScalar(0);
+      dummy.updateMatrix(); set.discs.setMatrixAt(i, dummy.matrix);
+      const c = state.color==='mach' ? machColor(mach[i]) : surfColor(sid[i]);
+      col.setRGB(c[0]/255, c[1]/255, c[2]/255); set.discs.setColorAt(i, col);
+      if (arrows){
+        if (vis){ const L = rad[i]*state.size*(1.5 + 2.0*Math.min(1, Math.max(0, Math.log10(mach[i])/1.5))); dummy.scale.setScalar(L); dummy.updateMatrix(); }
+        set.shafts.setMatrixAt(i, dummy.matrix); set.heads.setMatrixAt(i, dummy.matrix);
+        set.shafts.setColorAt(i, col); set.heads.setColorAt(i, col);
+      }
+    }
+    set.discs.instanceMatrix.needsUpdate = true; set.discs.instanceColor.needsUpdate = true;
+    if (arrows){ set.shafts.instanceMatrix.needsUpdate = set.heads.instanceMatrix.needsUpdate = true; set.shafts.instanceColor.needsUpdate = set.heads.instanceColor.needsUpdate = true; }
+  }
+  set.discs.visible = discsOn && opacity > 0; set.shafts.visible = set.heads.visible = arrows && opacity > 0;
+  if (ptsOn && opacity > 0){
+    const P = [], C = [];
+    for (let i=0;i<np;i++) if (visibleAt(fr, pos, i)){ nvis++; P.push(pos[3*i],pos[3*i+1],pos[3*i+2]); const c = state.color==='mach'?machColor(mach[i]):surfColor(sid[i]); C.push(c[0]/255,c[1]/255,c[2]/255); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    set.pts = new THREE.Points(g, new THREE.PointsMaterial({size: 0.012*state.size, vertexColors:true, sizeAttenuation:true, transparent:true, opacity}));
+    scene.add(set.pts);
+  }
+  return nvis;
+}
+function rebuildSurfaces(){
+  updateIdTex();
+  $('sheetCtl').style.display = state.mode === 'sheet' ? '' : 'none';
+  $('sheetNote').style.display = state.mode === 'sheet' ? '' : 'none';
+  $('sizeCtl').style.display = state.mode === 'sheet' ? 'none' : '';
+  const smooth = anim.smooth && NF > 1;
+  const f0 = smooth ? Math.min(NF-2, Math.floor(anim.t)) : cur;
+  const f = smooth ? anim.t - f0 : 0;
+  const A = F[f0];
+  let nvis;
+  if (smooth && f > 0){
+    const B = F[f0+1];
+    const pa = pathA(A, f), pb = pathB(B, f);
+    nvis = buildSet(SETS[0], A, pa.pos, 1 - f, pa.nrm);
+    nvis += buildSet(SETS[1], B, pb.pos, f, pb.nrm);
+  } else {
+    nvis = buildSet(SETS[0], A, A.pos, 1);
+    buildSet(SETS[1], A, A.pos, 0);
+  }
+  if (state.mode === 'sheet') { $('hud').textContent = 'shock sheets: ray-marched isosurface of the splatted surface particles (click still reports the nearest particle)'; return; }
+  $('hud').textContent = nvis.toLocaleString() + ' surface particles shown' + (smooth && f > 0 ? ' (two snapshots blended)' : ' of ' + A.np.toLocaleString());
+}
+
+const ray = new THREE.Raycaster();
+function pick(e){
+  if (state.mode !== 'disc' && state.mode !== 'sheet') return;
+  const fr = F[cur];
+  const r = canvas.getBoundingClientRect();
+  const m = new THREE.Vector2(((e.clientX-r.left)/r.width)*2-1, -((e.clientY-r.top)/r.height)*2+1);
+  ray.setFromCamera(m, camera);
+  const hit = ray.intersectObject(discs)[0];
+  const box = $('info');
+  if (!hit){ box.style.display='none'; return; }
+  const i = hit.instanceId, s = fr.sid[i], S = fr.surfaces[s];
+  const rr = Math.hypot(fr.pos[3*i],fr.pos[3*i+1],fr.pos[3*i+2]);
+  box.innerHTML = `<b>surface #${s}</b> &nbsp; particle Mach ${fr.mach[i].toFixed(2)} &nbsp; r = ${rr.toFixed(2)} R200<br>` +
+    (S ? `N = ${S.n} &middot; area ${S.area.toExponential(2)} kpc&sup2; &middot; M<sub>med</sub> ${S.mmed.toFixed(2)} &middot; M<sub>max</sub> ${S.mmax.toFixed(1)}<br>` +
+         `T<sub>pre</sub> ${S.tpre.toExponential(2)} K &middot; E<sub>diss</sub> ${S.ediss.toExponential(2)} erg/s &middot; radial orientation ${S.radial>=0?'+':''}${S.radial.toFixed(2)}` : '');
+  box.style.display = 'block';
+}
+
+// ------------------------------------------------------------- surfaces table
+function buildTable(){
+  const fr = F[cur];
+  const tb = $('tbl').querySelector('tbody');
+  tb.innerHTML = '';
+  fr.surfaces.slice(0, Math.min(fr.nsurf, 60)).forEach((S, s) => {
+    const tr = document.createElement('tr'); tr.className = 's' + (surfOn[s] ? '' : ' off');
+    const c = surfColor(s);
+    tr.innerHTML = `<td><input type="checkbox" ${surfOn[s] ? 'checked' : ''} data-s="${s}"><span class="sw" style="background:rgb(${c[0]},${c[1]},${c[2]})"></span>${s}</td><td>${S.n}</td><td>${S.mmed.toFixed(1)}</td><td>${S.mmax.toFixed(0)}</td><td>${S.r.toFixed(2)}</td><td>${S.radial>=0?'+':''}${S.radial.toFixed(1)}</td><td>${S.ediss.toExponential(1)}</td>`;
+    tr.querySelector('input').onchange = e => { surfOn[s] = e.target.checked; tr.classList.toggle('off', !surfOn[s]); rebuildSurfaces(); };
+    tr.onclick = e => { if (e.target.tagName==='INPUT') return; cam.target.set(S.cx, S.cy, S.cz); cam.dist = Math.max(0.4, S.ext*1.6); updateCamera(); };
+    tb.appendChild(tr);
+  });
+  $('stn').max = Math.max(1, fr.nsurf);
+}
+function refreshTable(){ $('tbl').querySelectorAll('input').forEach(inp => { const s = parseInt(inp.dataset.s); inp.checked = surfOn[s]; inp.closest('tr').classList.toggle('off', !surfOn[s]); }); }
+
+// ------------------------------------------------------------- time
+function setFrame(f){
+  cur = Math.min(NF-1, Math.max(0, f));
+  for (let a=0;a<3;a++) updateSlice(a);
+  buildTable();
+  rebuildSurfaces();
+  $('tlabel').textContent = NF > 1 ? F[cur].label : '';
+}
+function setTime(t, fromSlider){
+  anim.t = Math.min(NF-1, Math.max(0, t));
+  const f = Math.round(anim.t);
+  if (f !== cur) setFrame(f);
+  else if (anim.smooth && NF > 1 && state.mode !== 'sheet' && state.mode !== 'off') rebuildSurfaces();   // particles slide along their matched paths
+  if (anim.smooth && NF > 1 && state.mode === 'sheet') requestDeposit(anim.t);                             // sheets: re-deposit from interpolated fronts
+  if (!fromSlider) $('tsl').value = anim.t;
+  $('tval').textContent = F[Math.round(anim.t)].label + (anim.smooth && NF > 1 ? `  (t = ${anim.t.toFixed(2)})` : '');
+}
+function setPlaying(p){ anim.playing = p && NF > 1; $('play').innerHTML = anim.playing ? '&#10074;&#10074; pause' : '&#9654; play'; $('play').classList.toggle('on', anim.playing); }
+$('play').onclick = () => setPlaying(!anim.playing);
+$('stepB').onclick = () => { setPlaying(false); setTime(Math.max(0, Math.round(anim.t) - 1)); };
+$('stepF').onclick = () => { setPlaying(false); setTime(Math.min(NF-1, Math.round(anim.t) + 1)); };
+$('tsl').max = Math.max(NF-1, 0.01);
+$('tsl').oninput = e => setTime(parseFloat(e.target.value), true);
+$('tspd').oninput = e => { anim.speed = parseFloat(e.target.value); $('vtspd').textContent = anim.speed.toFixed(1) + ' snap/s'; }; $('vtspd').textContent = anim.speed.toFixed(1) + ' snap/s';
+$('tsm').onchange = e => { anim.smooth = e.target.checked; setTime(anim.t); };
+if (NF < 2) $('timeCtl').style.display = 'none';
+
+// ------------------------------------------------------------- UI
+function setBtn(on, off){ on.forEach(b=>$(b).classList.add('on')); off.forEach(b=>$(b).classList.remove('on')); }
+$('tVol').onclick = () => setGasMode('volume'); $('tSl').onclick = () => setGasMode('slices');
+$('tBoth').onclick = () => setGasMode('both'); $('tOff').onclick = () => setGasMode('off');
+$('vden').oninput = e => { gas.density = parseFloat(e.target.value); $('vvden').textContent = gas.density.toFixed(2); }; $('vvden').textContent = gas.density.toFixed(2);
+$('vedg').oninput = e => { gas.edge = parseFloat(e.target.value); $('vvedg').textContent = gas.edge.toFixed(2); }; $('vvedg').textContent = gas.edge.toFixed(2);
+$('vcon').oninput = e => { gas.bands = parseFloat(e.target.value); $('vvcon').textContent = gas.bands.toFixed(2); }; $('vvcon').textContent = gas.bands.toFixed(2);
+$('vnb').oninput = e => { gas.nbands = parseInt(e.target.value); $('vvnb').textContent = gas.nbands; }; $('vvnb').textContent = gas.nbands;
+$('vsha').oninput = e => { gas.shade = parseFloat(e.target.value); $('vvsha').textContent = gas.shade.toFixed(2); }; $('vvsha').textContent = gas.shade.toFixed(2);
+$('vthr').oninput = e => { gas.thr = parseFloat(e.target.value); $('vvthr').textContent = 'T=' + (D.tmin + gas.thr*(D.tmax-D.tmin)).toFixed(1); }; $('vvthr').textContent = 'T=' + (D.tmin + gas.thr*(D.tmax-D.tmin)).toFixed(1);
+$('vstp').oninput = e => { gas.steps = parseInt(e.target.value); $('vvstp').textContent = gas.steps; }; $('vvstp').textContent = gas.steps;
+for (let a=0;a<3;a++){
+  $('on'+a).checked = sliceOn[a];
+  $('on'+a).onchange = e => { sliceOn[a] = e.target.checked; if (sliceOn[a]) lastAxis = a; applySliceVisibility(); if (state.slab) rebuildSurfaces(); };
+  $('p'+a).min = -half; $('p'+a).max = half; $('p'+a).step = 2*half/n;
+  $('p'+a).oninput = e => { sliceIdx[a] = Math.min(n-1, Math.max(0, Math.floor((parseFloat(e.target.value)+half)/(2*half)*n))); lastAxis = a; updateSlice(a); if (state.slab) rebuildSurfaces(); };
+}
+$('sop').oninput = e => { const o = parseFloat(e.target.value); sliceMesh.forEach(m => { m.material.opacity = o; }); $('vsop').textContent = o.toFixed(2); }; $('vsop').textContent = '1.00';
+const MODE_BTN = {sheet:'mSheet', disc:'mDisc', arrow:'mArrow', pts:'mPts', off:'mOff'};
+function setSurfMode(m){ state.mode = m; setBtn([MODE_BTN[m]], Object.values(MODE_BTN).filter(b => b !== MODE_BTN[m])); $('arrowNote').style.display = m === 'arrow' ? '' : 'none'; rebuildSurfaces(); if (m === 'sheet' && anim.smooth && NF > 1) requestDeposit(anim.t); }
+Object.entries(MODE_BTN).forEach(([m, id]) => { $(id).onclick = () => setSurfMode(m); });
+if (!WEBGL2) $('mSheet').disabled = true;
+$('ssa').oninput = e => { state.sheetAlpha = parseFloat(e.target.value); $('vssa').textContent = state.sheetAlpha.toFixed(2); }; $('vssa').textContent = state.sheetAlpha.toFixed(2);
+$('cMach').onclick = () => { state.color='mach'; setBtn(['cMach'],['cId']); rebuildSurfaces(); };
+$('cId').onclick = () => { state.color='id'; setBtn(['cId'],['cMach']); rebuildSurfaces(); };
+$('ssz').oninput = e => { state.size = parseFloat(e.target.value); $('vssz').textContent = state.size.toFixed(1); rebuildSurfaces(); }; $('vssz').textContent = '1.2';
+$('smm').oninput = e => { state.minMach = parseFloat(e.target.value); $('vsmm').textContent = state.minMach.toFixed(1); rebuildSurfaces(); }; $('vsmm').textContent = '1.0';
+$('stn').oninput = e => { state.topN = parseInt(e.target.value); $('vstn').textContent = state.topN; rebuildSurfaces(); }; $('vstn').textContent = state.topN;
+$('slab').onchange = e => { state.slab = e.target.checked; rebuildSurfaces(); };
+$('sth').oninput = e => { state.slabT = parseFloat(e.target.value); $('vsth').textContent = state.slabT.toFixed(2); if (state.slab) rebuildSurfaces(); }; $('vsth').textContent = '0.15';
+$('allOn').onclick = () => { surfOn.fill(true); refreshTable(); rebuildSurfaces(); };
+$('allOff').onclick = () => { surfOn.fill(false); refreshTable(); rebuildSurfaces(); };
+$('showR200').onclick = () => { r200.visible = !r200.visible; $('showR200').classList.toggle('on', r200.visible); };
+
+function drawBar(id, lut){ const cv = $(id); cv.width = 256; cv.height = 12; const ctx = cv.getContext('2d'); const img = ctx.createImageData(256, 12);
+  for (let x=0;x<256;x++){ const c = lut[Math.round(x/255*(lut.length-1))]; for (let y=0;y<12;y++){ const p=(y*256+x)*4; img.data[p]=c[0]; img.data[p+1]=c[1]; img.data[p+2]=c[2]; img.data[p+3]=255; } }
+  ctx.putImageData(img, 0, 0); }
+drawBar('cbT', lutT); drawBar('cbM', lutM);
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key;
+  if (k === 'r'){ Object.assign(cam, cam0); cam.target.set(0,0,0); updateCamera(); }
+  else if (k === ' '){ e.preventDefault(); setPlaying(!anim.playing); }
+  else if (k === ','){ setPlaying(false); setTime(Math.max(0, Math.round(anim.t) - 1)); }
+  else if (k === '.'){ setPlaying(false); setTime(Math.min(NF-1, Math.round(anim.t) + 1)); }
+  else if (k === 'v'){ const order = vol ? ['volume','slices','both','off'] : ['slices','off']; setGasMode(order[(order.indexOf(gas.mode)+1)%order.length]); }
+  else if (k === '1' || k === '2' || k === '3'){ const a = parseInt(k)-1; $('on'+a).checked = !sliceOn[a]; $('on'+a).onchange({target: $('on'+a)}); }
+  else if (k === 's'){ const order = WEBGL2 ? ['sheet','disc','arrow','pts','off'] : ['disc','arrow','pts','off']; setSurfMode(order[(order.indexOf(state.mode)+1)%order.length]); }
+  else if (k === 'x'){ cam.theta = 0; cam.phi = Math.PI/2; updateCamera(); }
+  else if (k === 'y'){ cam.theta = Math.PI/2; cam.phi = Math.PI/2; updateCamera(); }
+  else if (k === 'z'){ cam.theta = -Math.PI/2; cam.phi = 0.02; updateCamera(); }
+});
+
+function resize(){
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h); camera.aspect = w/h; camera.updateProjectionMatrix();
+  if (vol){ const pr = renderer.getPixelRatio(); vol.rt.setSize(Math.floor(w*pr), Math.floor(h*pr)); vol.mat.uniforms.uRes.value.set(Math.floor(w*pr), Math.floor(h*pr)); }
+}
+window.addEventListener('resize', resize);
+
+// ------------------------------------------------------------- render loop
+let lastMs = performance.now();
+function render(){
+  const now = performance.now(); const dt = (now - lastMs) / 1000; lastMs = now;
+  if (anim.playing){ let t = anim.t + dt * anim.speed; if (t > NF - 1) t -= (NF - 1); setTime(t); }
+  const gasVol = gas.mode === 'volume' || gas.mode === 'both';
+  const sheets = state.mode === 'sheet';
+  if (vol && (gasVol || sheets)) {
+    renderer.setRenderTarget(vol.rt); renderer.clear(); renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    renderer.render(vol.blitScene, vol.blitCam);
+    const u = vol.mat.uniforms;
+    let f0, mix;
+    if (anim.smooth && NF > 1){ f0 = Math.min(NF-2, Math.floor(anim.t)); mix = anim.t - f0; } else { f0 = cur; mix = 0; }
+    const f1 = Math.min(NF-1, f0 + 1);
+    u.uVol0.value = F[f0].volTex; u.uVol1.value = F[f1].volTex; u.uMix.value = mix;
+    // sheets: in smooth mode use the grids the worker deposits from the interpolated fronts,
+    // crossfading from the previous grid to the latest over one update interval
+    if (anim.smooth && NF > 1 && dyn && dyn.tB >= 0){
+      const span = Math.max(Math.abs(dyn.tB - dyn.tA), 1e-3);
+      const smix = dyn.tA < 0 ? 1 : Math.min(1, Math.abs(anim.t - dyn.tB) / span);
+      u.uShk0.value = dyn.tA < 0 ? dyn.texB : dyn.texA; u.uShk1.value = dyn.texB; u.uMixS.value = smix; u.uNS.value = WN;
+    } else {
+      u.uShk0.value = F[cur].shkTex; u.uShk1.value = F[cur].shkTex; u.uMixS.value = 0; u.uNS.value = n;
+    }
+    u.uGasOn.value = gasVol ? 1 : 0; u.uDensity.value = gas.density; u.uThr.value = gas.thr; u.uSteps.value = gas.steps; u.uEdge.value = gas.edge;
+    u.uBands.value = gas.bands; u.uNBands.value = gas.nbands; u.uShade.value = gas.shade;
+    u.uShkOn.value = sheets ? 1 : 0; u.uShkColor.value = state.color === 'mach' ? 0 : 1; u.uShkAlpha.value = state.sheetAlpha;
+    u.uMinM8.value = Math.min(1, Math.log10(state.minMach) / 1.5) - 0.002;
+    u.uSlab.value.set(lastAxis, -half + (sliceIdx[lastAxis]+0.5)*(2*half/n), state.slabT, state.slab ? 1 : 0);
+    renderer.autoClear = false; renderer.render(vol.scene, camera); renderer.autoClear = true;
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+(async function start(){
+  try {
+    await loadFrames();
+  } catch (err) {
+    $('loading').textContent = 'failed to decode data: ' + err.message; throw err;
+  }
+  NPMAX = Math.max(1, ...F.map(f => f.np));
+  allocInstances(); initDynamic();
+  resize(); updateCamera(); setGasMode(gas.mode);
+  setFrame(0); setTime(0); setSurfMode(state.mode);
+  $('loading').style.display = 'none';
+  lastMs = performance.now();
+  (function loop(){ requestAnimationFrame(loop); render(); })();
+})();
+</script>
+</body>
+</html>
