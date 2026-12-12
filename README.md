@@ -16,8 +16,6 @@ pip install .            # or: pip install -e .  for a development install
 ```
 
 Dependencies: numpy ≥ 2.0, scipy ≥ 1.13, h5py ≥ 3.10, and matplotlib ≥ 3.8.
-The HTML page written by `volna-view` loads three.js from a CDN (cdnjs), so
-opening it needs an internet connection.
 
 ## Quick start
 
