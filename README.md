@@ -17,6 +17,18 @@ pip install .            # or: pip install -e .  for a development install
 
 Dependencies: numpy ≥ 2.0, scipy ≥ 1.13, h5py ≥ 3.10, and matplotlib ≥ 3.8.
 
+For speed, also install [Numba](https://numba.pydata.org) (≥ 0.60), which the
+`fast` extra does: `pip install ".[fast]"`. volna then compiles the gradient
+and velocity-dispersion steps, which makes them about 15 times faster on one
+core and runs them on several cores. The compiled code is cached, so the
+compilation (about 1 s) happens only on the first run. Without Numba, volna
+uses NumPy versions that give the same results to rounding. Set
+`VOLNA_NO_NUMBA=1` to use them even when Numba is installed.
+
+volna uses the CPUs the process is allowed to run on (under SLURM, the ones
+the job was given), not every core of the node. Set `VOLNA_WORKERS` to
+choose the number of threads yourself.
+
 ## Quick start
 
 volna can be run as an executable from the command line like so:
@@ -315,6 +327,9 @@ the correct position and normal, M = 3.0 from all three jump conditions, and
 no false detections. `tests/test_units.py` checks where the units are read
 from, and that a snapshot written in Mpc/h, 10⁸ M☉/h and 10 km/s gives the
 same centre, R200c and gas fields as the same snapshot in the defaults.
+`tests/test_derivative.py` checks that the Numba and NumPy gradients agree
+(skipped without Numba), and `tests/test_halo.py` that the centre, tracers
+and R200c don't depend on how the snapshot is read in blocks.
 
 ## References
 

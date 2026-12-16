@@ -40,7 +40,7 @@ from .dclasses import Gas, ShockResult
 from .ioshocks import read_header, load_gas, write_outputs
 from .halo import find_center, select_tracers, tracer_center, find_r200
 from .utils import log, set_plot_style, label_circle, los_tag, critical_density_at_a
-from .derivative import lsq_gradients
+from .derivative import backend, lsq_gradients, stencil_sigma_v
 
 from .units import (GAMMA, G_CGS, K_B, KM, KPC, M_P, MSUN, UNIT_LENGTH_CM, UNIT_MASS_G,  # noqa: F401
                     UNIT_VEL_CMS, comoving_integration, snapshot_units)
@@ -163,11 +163,12 @@ def find_shocks(gas: Gas, k: int = 32, min_mach: float = 1.3, mach_from: str = "
     tree = cKDTree(gas.pos)
     log(f"querying {k} nearest neighbours")
     dist, nbr = tree.query(gas.pos, k=k + 1, workers=WORKERS)
-    dist, nbr = dist[:, 1:], nbr[:, 1:]
+    # contiguous copies, so the (N, k+1) arrays are freed
+    dist, nbr = np.ascontiguousarray(dist[:, 1:]), np.ascontiguousarray(nbr[:, 1:])
 
-    log("least-squares gradients of ln rho, ln T, v")
+    log(f"least-squares gradients of ln rho, ln T, v ({backend()})")
     fields = np.column_stack([np.log(gas.rho), np.log(gas.T), gas.vel])
-    G = lsq_gradients(gas.pos, gas.hsml, fields, nbr, dist)
+    G = lsq_gradients(gas.pos, gas.hsml, fields, nbr, dist, threads=WORKERS)
     grad_lnrho = G[:, 0]
     grad_lnT = G[:, 1]
     divv = G[:, 2, 0] + G[:, 3, 1] + G[:, 4, 2]
@@ -175,12 +176,7 @@ def find_shocks(gas: Gas, k: int = 32, min_mach: float = 1.3, mach_from: str = "
     del G, fields
 
     # local velocity dispersion of the gas over the stencil (turbulence proxy, km/s)
-    sigma_v = np.empty(N)
-    for s in range(0, N, 200_000):
-        sl = slice(s, min(s + 200_000, N))
-        vj = gas.vel[nbr[sl]]                                   # (n,k,3)
-        vm = vj.mean(axis=1, keepdims=True)
-        sigma_v[sl] = np.sqrt(((vj - vm) ** 2).sum(axis=2).mean(axis=1))
+    sigma_v = stencil_sigma_v(gas.vel, nbr, threads=WORKERS)
 
     gT_mag = np.linalg.norm(grad_lnT, axis=1)
     normal = np.zeros_like(grad_lnT)
